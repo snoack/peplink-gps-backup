@@ -10,9 +10,9 @@ import json
 import os
 import logging
 import errno
-import time
 import argparse
-from datetime import datetime, timedelta
+import glob
+from xml.etree import ElementTree
 
 DEFAULT_HOST = '192.168.50.1'
 DEFAULT_USERNAME = 'admin'
@@ -91,32 +91,40 @@ class GPXDownloader:
             logging.warning('Failed to logout')
 
 
+    def list_dates(self):
+        # What the web UI fills its list of GPS files from. The dates are in
+        # the router's time zone.
+        url = f'https://{self._host}/cgi-bin/MANGA/data.cgi?option=gpxinfo'
+        with self._opener.open(url) as response:
+            tree = ElementTree.parse(response)
+        return [element.text for element in tree.iter('fn')]
+
+
     def download_gpx_files(self, force):
-        date = datetime.now()
-        first = True
-        while True:
-            timestamp = date.strftime("%Y%m%d")
-            filename = timestamp + '.gpx.bz2'
-            if first and not force:
-                try:
-                    mtime = os.path.getmtime(filename)
-                except FileNotFoundError:
-                    pass
-                else:
-                    if datetime.fromtimestamp(mtime) + timedelta(days=1) > date:
-                        logging.info(f'Downloaded within last 24h, skipping')
-                        break
-            self.login()
-            url = f'https://{self._host}/cgi-bin/MANGA/download_gpx.cgi?date={timestamp}'
+        self.login()
+        dates = self.list_dates()
+        if not dates:
+            logging.warning('The router lists no GPX files')
+        # Only the newest saved file can be incomplete: any older one was
+        # downloaded when the router already had a later day. That holds
+        # because the oldest is downloaded first, and any failure ends the run.
+        newest = max(glob.glob('[0-9]' * 8 + '.gpx.bz2'), default='')
+        for date in sorted(dates):
+            filename = date + '.gpx.bz2'
+            if not force and filename < newest and os.path.exists(filename):
+                continue
+            url = f'https://{self._host}/cgi-bin/MANGA/download_gpx.cgi?date={date}'
             with self._opener.open(url) as response:
                 content = response.read()
+            # Expired since the router listed it.
             if b'Requested GPX file is no longer exist' in content:
-                break
+                continue
+            # The router can fail like this, with a success status.
+            if not content:
+                raise RuntimeError(f'Router returned an empty file for {date}')
             with bz2.open(filename, 'wb') as file:
                 file.write(content)
             logging.info(f'Downloaded {filename}')
-            date -= timedelta(days=1)
-            first = False
 
 
     def run(self, force):

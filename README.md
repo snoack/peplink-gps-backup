@@ -27,11 +27,11 @@ export PEPLINK_PASSWORD='your-password'
 ./peplink-gps-backup.py [--log-level LOG_LEVEL] [--force]
 ```
 
-By default, the script skips the whole sync if today's file was already downloaded within the last 24 hours. Use `--force` to bypass that freshness check and sync again immediately.
+Each run downloads the days that are missing, and the newest saved day again, as it may have been incomplete. Use `--force` to download everything the router has again.
 
 ### Automate With Cron
 
-Example cron job to check once per hour and send log output to the system journal:
+Example cron job to sync once per hour and send log output to the system journal:
 
 ```cron
 17 * * * * cd /path/to/backup/destination && PEPLINK_PASSWORD='your-password' /path/to/peplink-gps-backup.py --log-level=INFO 2>&1 | logger -t peplink-gps-backup
